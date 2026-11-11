@@ -23,6 +23,7 @@ def process_myhonda_leads():
                    celular, email, concessionaria, created_at
             FROM leads_myhonda
             WHERE status_integracao = 'dados_completados'
+            and origem <> 'Força de vendas'
             ORDER BY created_at DESC
             LIMIT 1
         """)
