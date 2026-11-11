@@ -1539,7 +1539,12 @@ def gerar_dashboard_showroom(ano, mes, data_inicial=None, data_final=None):
         result = cur.fetchall()
         venda_grade = pd.DataFrame(result, columns=[desc[0] for desc in cur.description])
         venda_grade = venda_grade[venda_grade['PEDIDO_FABRICA'].notnull()]
-        todos = pd.concat([faturados, venda_grade, venda_estoque], ignore_index=True)
+
+        hoje = datetime.date.today()
+        if (int(ano), int(mes)) == (hoje.year, hoje.month):
+            todos = pd.concat([faturados, venda_grade, venda_estoque], ignore_index=True)
+        else:
+            todos = faturados.copy()
         varejo = todos[todos['NOVO_USADO'] == 'Novo']
         vd = todos[todos['NOVO_USADO'] == 'Direta']
         LX = todos[todos['MODELO'].str.contains(" LX", na=False)]
