@@ -50,6 +50,10 @@ app.conf.update(
             "task": "tasks.sync_rdstation_caiuas.sync_propostas_rdstation_caiuas",
             "schedule": 5.0,
         },
+        "sync-form-rdstation-every-5min": {
+            "task": "tasks.sync_form_rdstation.sync_form_rdstation",
+            "schedule": 300.0,
+        },
         "prospeccao-oficina-hoje-08-00": {
             "task": "tasks.prospeccao_oficina_troca.prospeccao_oficina_hoje",
             "schedule": crontab(hour=8, minute=0, day_of_week='1-6'),
