@@ -58,6 +58,15 @@ while True:
         cod_empresa = row[1]
         cod_os_agenda = row[2]
         message = row[3]
+
+        query_tentando = f"""
+            update CAIUAS_LOG_WHATSAPP clw
+            set clw.STATUS = 'Tentando'
+            where clw.id_log = {row[0]}
+        """
+        cur.execute(query_tentando)
+        conn.commit()
+
         if int(cod_empresa) == 11:
             query = f"""
                     SELECT
@@ -210,7 +219,7 @@ while True:
                         else:
                             print(f"Erro ao enviar mensagem para {telefone}: {response.status_code} - {response.text}")
         
-        if int(cod_empresa) == 33:
+        elif int(cod_empresa) == 33:
             query = f"""
                 SELECT
                     ce.COD_EVENTO,
@@ -238,123 +247,123 @@ while True:
                     AND oa.cod_empresa = 33
                     and oa.COD_OS_AGENDA = {cod_os_agenda}
                 ORDER BY oa.DATA_AGENDADA desc
-        """
-        # conn, cur = oracle()
-        conn_chatwoot, cur_chatwoot = chatwoot()
-        cur.execute(query)
-        result = cur.fetchall()
-        cont = 0
-        telefones_enviados = []
-        for i in result:
-            telefones = []
-            residencial = i[2]
-            comercial = i[3]
-            fax = i[4]
-            celular = i[5]
-            whatsapp = i[8]
-            residencial = ''.join(filter(str.isdigit, str(residencial)))
-            comercial = ''.join(filter(str.isdigit, str(comercial)))
-            fax = ''.join(filter(str.isdigit, str(fax)))
-            celular = ''.join(filter(str.isdigit, str(celular)))
-            whatsapp = ''.join(filter(str.isdigit, str(whatsapp)))
-            if residencial and len(residencial) == 11:
-                if residencial[2] == '9':
-                    telefones.append(residencial)
-            if comercial and len(comercial) == 11:
-                if comercial[2] == '9':
-                    telefones.append(comercial)
-            if fax and len(fax) == 11:
-                if fax[2] == '9':
-                    telefones.append(fax)
-            if celular and len(celular) == 11:
-                if celular[2] == '9':
-                    telefones.append(celular)
-            if whatsapp and len(whatsapp) == 11:
-                if whatsapp[2] == '9':
-                    telefones.append(whatsapp)
-            if len(telefones) == 0:
-                query = f"""
-                    update CAIUAS_LOG_WHATSAPP clw
-                    set clw.STATUS = 'Erro - Telefone não encontrado'
-                    where clw.id_log = {row[0]}
-                """
-                cur.execute(query)
-                conn.commit()
-                cur.close()
-                conn.close()
-                continue
-            telefones = list(set(telefones))  # Remove duplicates
-            telefones = [f"55{telefone}" for telefone in telefones if telefone]
-            for telefone in telefones:
-                cont += 1
-                data_agendada = i[9]
-                data_agendada = datetime.strptime(data_agendada, "%Y-%m-%d %H:%M:%S")
-                print(data_agendada)
-                dia = data_agendada.strftime("%d/%m")
-                hora = data_agendada.strftime("%H:%M")
-                modelo = str(i[7]).upper()
-                placa = str(i[8]).upper()
-                query = f"""
-                    WITH update_result AS (
-                    UPDATE contacts
-                    SET
-                        "name" = '{str(i[1]).upper()}',
-                        updated_at = now(),
-                        last_activity_at = now()
-                    WHERE phone_number = '+{telefone}'
-                    RETURNING id
-                ),
-                insert_result AS (
-                    INSERT INTO contacts
-                    ("name", email, phone_number, account_id, created_at, updated_at, additional_attributes, identifier, custom_attributes, last_activity_at, contact_type, middle_name, last_name, "location", country_code, "blocked")
-                    SELECT
-                        '{str(i[1]).upper()}', NULL, '+{telefone}', 1, now(), now(), '{{}}'::jsonb, NULL, '{{}}'::jsonb, now(), 1, '', '', NULL, NULL, false
-                    WHERE NOT EXISTS (SELECT 1 FROM update_result)
-                    RETURNING id
-                )
-                SELECT id FROM update_result
-                UNION ALL
-                SELECT id FROM insert_result;
-                """
-                cur_chatwoot.execute(query)
-                conn_chatwoot.commit()
-                contact_id = cur_chatwoot.fetchone()[0]
-                url = "https://chat.caiuas.com.br/api/v1/accounts/1/conversations"
-                payload = json.dumps({
-                "inbox_id": 1,
-                "contact_id": contact_id,
-                "source_id": f"{telefone}",
-                "message": {
-                    "content": f"Confirmamos o agendamento de seu veículo:\n\nModelo: {modelo}\nPlaca: {placa}\nDia: {dia}\nHorário: {hora}\n\n*Unidade: Indaiatuba*\n\nPara melhor atende-lo solicitamos que chegue no horário agendado\n\n•Trazer o manual de garantia;\n•Pedimos a gentileza de retirar todos os pertences pessoais do veículo;\n\nEndereço: *Av. Pres. Vargas, 1168 - Centro, Indaiatuba.*\n\n*Obs.:* \nInformamos que na unidade de Indaiatuba não temos serviço de carona, é importante que o senhor(a) se programe quanto ao transporte para voltar para casa/trabalho após deixar o veículo para serviço em nossa oficina e para a retirada do veículo.\n\nA Honda Caiuás agradece a preferência, tenha um excelente dia!",
-                    "template_params": {
-                    "name": "confirma_agenda_indaiatuba_2",
-                    "category": "UTILITY",
-                    "language": "pt_BR",
-                    "processed_params": {
-                        "modelo": f"{modelo}",
-                        "placa": f"{placa}",
-                        "dia": f"{dia}",
-                        "hora": f"{hora}"
-                    }
-                    }
-                },
-                "assignee_id": 2
-                })
-                headers = {
-                'api_access_token': f'{os.getenv("CHATWOOT_TOKEN")}',
-                'Content-Type': 'application/json'
-                }
-                response = requests.request("POST", url, headers=headers, data=payload)
-                if response.status_code == 200 or response.status_code == 201:
+            """
+            # conn, cur = oracle()
+            conn_chatwoot, cur_chatwoot = chatwoot()
+            cur.execute(query)
+            result = cur.fetchall()
+            cont = 0
+            telefones_enviados = []
+            for i in result:
+                telefones = []
+                residencial = i[2]
+                comercial = i[3]
+                fax = i[4]
+                celular = i[5]
+                whatsapp = i[8]
+                residencial = ''.join(filter(str.isdigit, str(residencial)))
+                comercial = ''.join(filter(str.isdigit, str(comercial)))
+                fax = ''.join(filter(str.isdigit, str(fax)))
+                celular = ''.join(filter(str.isdigit, str(celular)))
+                whatsapp = ''.join(filter(str.isdigit, str(whatsapp)))
+                if residencial and len(residencial) == 11:
+                    if residencial[2] == '9':
+                        telefones.append(residencial)
+                if comercial and len(comercial) == 11:
+                    if comercial[2] == '9':
+                        telefones.append(comercial)
+                if fax and len(fax) == 11:
+                    if fax[2] == '9':
+                        telefones.append(fax)
+                if celular and len(celular) == 11:
+                    if celular[2] == '9':
+                        telefones.append(celular)
+                if whatsapp and len(whatsapp) == 11:
+                    if whatsapp[2] == '9':
+                        telefones.append(whatsapp)
+                if len(telefones) == 0:
                     query = f"""
-                    update CAIUAS_LOG_WHATSAPP clw 
-                    set clw.STATUS = 'enviado'
-                    where clw.id_log = {row[0]}
+                        update CAIUAS_LOG_WHATSAPP clw
+                        set clw.STATUS = 'Erro - Telefone não encontrado'
+                        where clw.id_log = {row[0]}
                     """
                     cur.execute(query)
                     conn.commit()
-                else:
-                    print(f"Erro ao enviar mensagem para {telefone}: {response.status_code} - {response.text}")
+                    cur.close()
+                    conn.close()
+                    continue
+                telefones = list(set(telefones))  # Remove duplicates
+                telefones = [f"55{telefone}" for telefone in telefones if telefone]
+                for telefone in telefones:
+                    cont += 1
+                    data_agendada = i[9]
+                    data_agendada = datetime.strptime(data_agendada, "%Y-%m-%d %H:%M:%S")
+                    print(data_agendada)
+                    dia = data_agendada.strftime("%d/%m")
+                    hora = data_agendada.strftime("%H:%M")
+                    modelo = str(i[7]).upper()
+                    placa = str(i[8]).upper()
+                    query = f"""
+                        WITH update_result AS (
+                        UPDATE contacts
+                        SET
+                            "name" = '{str(i[1]).upper()}',
+                            updated_at = now(),
+                            last_activity_at = now()
+                        WHERE phone_number = '+{telefone}'
+                        RETURNING id
+                    ),
+                    insert_result AS (
+                        INSERT INTO contacts
+                        ("name", email, phone_number, account_id, created_at, updated_at, additional_attributes, identifier, custom_attributes, last_activity_at, contact_type, middle_name, last_name, "location", country_code, "blocked")
+                        SELECT
+                            '{str(i[1]).upper()}', NULL, '+{telefone}', 1, now(), now(), '{{}}'::jsonb, NULL, '{{}}'::jsonb, now(), 1, '', '', NULL, NULL, false
+                        WHERE NOT EXISTS (SELECT 1 FROM update_result)
+                        RETURNING id
+                    )
+                    SELECT id FROM update_result
+                    UNION ALL
+                    SELECT id FROM insert_result;
+                    """
+                    cur_chatwoot.execute(query)
+                    conn_chatwoot.commit()
+                    contact_id = cur_chatwoot.fetchone()[0]
+                    url = "https://chat.caiuas.com.br/api/v1/accounts/1/conversations"
+                    payload = json.dumps({
+                    "inbox_id": 1,
+                    "contact_id": contact_id,
+                    "source_id": f"{telefone}",
+                    "message": {
+                        "content": f"Confirmamos o agendamento de seu veículo:\n\nModelo: {modelo}\nPlaca: {placa}\nDia: {dia}\nHorário: {hora}\n\n*Unidade: Indaiatuba*\n\nPara melhor atende-lo solicitamos que chegue no horário agendado\n\n•Trazer o manual de garantia;\n•Pedimos a gentileza de retirar todos os pertences pessoais do veículo;\n\nEndereço: *Av. Pres. Vargas, 1168 - Centro, Indaiatuba.*\n\n*Obs.:* \nInformamos que na unidade de Indaiatuba não temos serviço de carona, é importante que o senhor(a) se programe quanto ao transporte para voltar para casa/trabalho após deixar o veículo para serviço em nossa oficina e para a retirada do veículo.\n\nA Honda Caiuás agradece a preferência, tenha um excelente dia!",
+                        "template_params": {
+                        "name": "confirma_agenda_indaiatuba_2",
+                        "category": "UTILITY",
+                        "language": "pt_BR",
+                        "processed_params": {
+                            "modelo": f"{modelo}",
+                            "placa": f"{placa}",
+                            "dia": f"{dia}",
+                            "hora": f"{hora}"
+                        }
+                        }
+                    },
+                    "assignee_id": 2
+                    })
+                    headers = {
+                    'api_access_token': f'{os.getenv("CHATWOOT_TOKEN")}',
+                    'Content-Type': 'application/json'
+                    }
+                    response = requests.request("POST", url, headers=headers, data=payload)
+                    if response.status_code == 200 or response.status_code == 201:
+                        query = f"""
+                        update CAIUAS_LOG_WHATSAPP clw 
+                        set clw.STATUS = 'enviado'
+                        where clw.id_log = {row[0]}
+                        """
+                        cur.execute(query)
+                        conn.commit()
+                    else:
+                        print(f"Erro ao enviar mensagem para {telefone}: {response.status_code} - {response.text}")
         
     cur.close()
     conn.close()

@@ -103,6 +103,19 @@ def _marcar_status(cur_oracle, conn_oracle, id_log, status):
     conn_oracle.commit()
 
 
+def _reservar_log(cur_oracle, conn_oracle, id_log):
+    query = f"""
+        UPDATE CAIUAS_LOG_WHATSAPP clw
+        SET clw.STATUS = 'Tentando'
+        WHERE clw.id_log = {id_log}
+          AND clw.STATUS = 'pendente'
+    """
+    cur_oracle.execute(query)
+    affected = cur_oracle.rowcount
+    conn_oracle.commit()
+    return affected > 0
+
+
 def _consulta_os(cod_empresa, cod_os_agenda):
     return f"""
         SELECT
@@ -251,66 +264,77 @@ def process_send_wpp_agendamento():
             if cod_empresa not in [11, 33]:
                 continue
 
-            query_os = _consulta_os(cod_empresa, cod_os_agenda)
-            cur_oracle.execute(query_os)
-            result = cur_oracle.fetchall()
-
-            if len(result) == 0:
-                _marcar_status(cur_oracle, conn_oracle, id_log, "Erro - Registro não encontrado")
-                erros += 1
+            if not _reservar_log(cur_oracle, conn_oracle, id_log):
+                logger.info("send_wpp_agendamento: id_log=%s ja reservado por outra execucao", id_log)
                 continue
 
-            for registro in result:
-                telefones = _extrair_telefones(registro)
+            try:
+                query_os = _consulta_os(cod_empresa, cod_os_agenda)
+                cur_oracle.execute(query_os)
+                result = cur_oracle.fetchall()
 
-                if len(telefones) == 0:
-                    _marcar_status(cur_oracle, conn_oracle, id_log, "Erro - Telefone não encontrado")
+                if len(result) == 0:
+                    _marcar_status(cur_oracle, conn_oracle, id_log, "Erro - Registro não encontrado")
                     erros += 1
                     continue
 
-                for telefone in telefones:
-                    data_agendada = datetime.strptime(registro[9], "%Y-%m-%d %H:%M:%S")
-                    dia = data_agendada.strftime("%d/%m")
-                    hora = data_agendada.strftime("%H:%M")
-                    modelo = str(registro[7]).upper()
-                    placa = str(registro[8]).upper()
-                    nome = str(registro[1]).upper()
+                for registro in result:
+                    telefones = _extrair_telefones(registro)
 
-                    contact_id = _upsert_contato_chatwoot(
-                        cur_chatwoot,
-                        conn_chatwoot,
-                        nome,
-                        telefone,
-                    )
-
-                    if cod_empresa == 11:
-                        payload = _payload_empresa_11(contact_id, telefone, modelo, placa, dia, hora)
-                    else:
-                        payload = _payload_empresa_33(contact_id, telefone, modelo, placa, dia, hora)
-
-                    headers = {
-                        "api_access_token": os.getenv("CHATWOOT_TOKEN"),
-                        "Content-Type": "application/json",
-                    }
-                    response = requests.request(
-                        "POST",
-                        "https://chat.caiuas.com.br/api/v1/accounts/1/conversations",
-                        headers=headers,
-                        data=payload,
-                    )
-
-                    if response.status_code in [200, 201]:
-                        _marcar_status(cur_oracle, conn_oracle, id_log, "enviado")
-                        enviados += 1
-                    else:
-                        logger.error(
-                            "send_wpp_agendamento: erro ao enviar telefone=%s id_log=%s status=%s body=%s",
-                            telefone,
-                            id_log,
-                            response.status_code,
-                            response.text,
-                        )
+                    if len(telefones) == 0:
+                        _marcar_status(cur_oracle, conn_oracle, id_log, "Erro - Telefone não encontrado")
                         erros += 1
+                        continue
+
+                    for telefone in telefones:
+                        data_agendada = datetime.strptime(registro[9], "%Y-%m-%d %H:%M:%S")
+                        dia = data_agendada.strftime("%d/%m")
+                        hora = data_agendada.strftime("%H:%M")
+                        modelo = str(registro[7]).upper()
+                        placa = str(registro[8]).upper()
+                        nome = str(registro[1]).upper()
+
+                        contact_id = _upsert_contato_chatwoot(
+                            cur_chatwoot,
+                            conn_chatwoot,
+                            nome,
+                            telefone,
+                        )
+
+                        if cod_empresa == 11:
+                            payload = _payload_empresa_11(contact_id, telefone, modelo, placa, dia, hora)
+                        else:
+                            payload = _payload_empresa_33(contact_id, telefone, modelo, placa, dia, hora)
+
+                        headers = {
+                            "api_access_token": os.getenv("CHATWOOT_TOKEN"),
+                            "Content-Type": "application/json",
+                        }
+                        response = requests.request(
+                            "POST",
+                            "https://chat.caiuas.com.br/api/v1/accounts/1/conversations",
+                            headers=headers,
+                            data=payload,
+                            timeout=30,
+                        )
+
+                        if response.status_code in [200, 201]:
+                            _marcar_status(cur_oracle, conn_oracle, id_log, "enviado")
+                            enviados += 1
+                        else:
+                            logger.error(
+                                "send_wpp_agendamento: erro ao enviar telefone=%s id_log=%s status=%s body=%s",
+                                telefone,
+                                id_log,
+                                response.status_code,
+                                response.text,
+                            )
+                            _marcar_status(cur_oracle, conn_oracle, id_log, f"Erro - HTTP {response.status_code}")
+                            erros += 1
+            except Exception as row_exc:
+                logger.exception("send_wpp_agendamento: erro ao processar id_log=%s: %s", id_log, row_exc)
+                _marcar_status(cur_oracle, conn_oracle, id_log, "Erro - Falha no processamento")
+                erros += 1
 
         return {"processed": len(rows), "sent": enviados, "errors": erros}
 
