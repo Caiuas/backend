@@ -102,3 +102,15 @@ services:
     volumes:
       - ./workers/update_campanhas:/app
     command: "python3 app.py"
+
+  worker_supervisord:
+    build: ./workers/supervisord
+    container_name: worker_supervisord
+    restart: always
+    tty: true
+    env_file:
+      - .env
+    volumes:
+      - ./workers/supervisord:/app
+      - ./workers/celery/data:/app/celery_data
+    command: "supervisord -n -c /app/supervisord.conf"
