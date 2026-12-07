@@ -98,10 +98,14 @@ app.conf.update(
             "task": "tasks.rel_veic_chao_sem_faturar_runner.run_rel_veic_chao_sem_faturar_module",
             "schedule": crontab(hour=8, minute=10),
         },
+        "fechamento-myhonda-23-49": {
+            "task": "tasks.fechamento_myhonda_runner.run_fechamento_myhonda_module",
+            "schedule": crontab(hour=23, minute=49),
+        },
     },
 )
 
-app.conf.imports = ["tasks.fix_connections", "tasks.acompanhamento_diretoria", "tasks.fix_crm_proposta", "tasks.sync_rdstation", "tasks.sync_rdstation_caiuas", "tasks.sync_form_rdstation", "tasks.prospeccao_oficina_troca", "tasks.myhonda_leads", "tasks.crm_eventos_atraso", "tasks.send_wpp_agendamento", "tasks.ads_fluxo_loja_runner", "tasks.ads_os_fechadas_runner", "tasks.ads_orcamentos_runner", "tasks.ads_veiculos_entregues_runner", "tasks.atribuir_conversa_posvenda", "tasks.notifica_processo_runner", "tasks.rel_veic_chao_sem_faturar_runner", "tasks.syn_campanha_fb", "tasks.fechamento_leads_agencia"]
+app.conf.imports = ["tasks.fix_connections", "tasks.acompanhamento_diretoria", "tasks.fix_crm_proposta", "tasks.sync_rdstation", "tasks.sync_rdstation_caiuas", "tasks.sync_form_rdstation", "tasks.prospeccao_oficina_troca", "tasks.myhonda_leads", "tasks.crm_eventos_atraso", "tasks.send_wpp_agendamento", "tasks.ads_fluxo_loja_runner", "tasks.ads_os_fechadas_runner", "tasks.ads_orcamentos_runner", "tasks.ads_veiculos_entregues_runner", "tasks.atribuir_conversa_posvenda", "tasks.notifica_processo_runner", "tasks.rel_veic_chao_sem_faturar_runner", "tasks.fechamento_myhonda_runner", "tasks.syn_campanha_fb", "tasks.fechamento_leads_agencia"]
 
 @app.task(bind=True)
 def debug_task(self):
