@@ -216,3 +216,15 @@
       - ./workers/supervisord:/app
       - ./workers/celery/data:/app/celery_data
     command: "supervisord -n -c /app/supervisord.conf"
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: cloudflared_tunnel
+    restart: always
+    depends_on:
+      - flask_app
+    env_file:
+      - .env
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN}
+    command: tunnel --no-autoupdate run
