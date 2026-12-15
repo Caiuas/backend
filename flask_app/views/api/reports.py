@@ -2405,3 +2405,195 @@ def gerar_dashboard_showroom(ano, mes, data_inicial=None, data_final=None):
         return _buffer, f'dashboard_showroom_{ano}_{mes:02d}.pdf'
     except Exception as e:
         raise
+
+
+@reports_bp.route('/api/reports/fechamento_itens', methods=['GET'])
+@token_required
+def reports_fechamento_itens():
+    import calendar
+    import os
+
+    usuarios_permitidos = {
+        'ricardo.camargo@caiuas.com.br',
+        'pablo.ti@caiuas.com.br',
+    }
+    token_data = request.token_data
+    email = (token_data.get('email') or '').strip().lower()
+    if email not in usuarios_permitidos:
+        return jsonify({'message': 'Usuário não autorizado a gerar este relatório.'}), 403
+
+    initial_date_param = request.args.get('initial_date')
+    final_date_param = request.args.get('final_date')
+    if not initial_date_param or not final_date_param:
+        return jsonify({'message': 'Initial and final dates are required.'}), 400
+
+    try:
+        initial_date = datetime.strptime(initial_date_param, '%Y-%m-%d')
+        final_date = datetime.strptime(final_date_param, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'message': 'Invalid date format. Use YYYY-MM-DD.'}), 400
+
+    if final_date < initial_date:
+        return jsonify({'message': 'A data final não pode ser menor que a data inicial.'}), 400
+
+    target_month = initial_date.month + 2
+    target_year = initial_date.year + (target_month - 1) // 12
+    target_month = (target_month - 1) % 12 + 1
+    max_day = min(initial_date.day, calendar.monthrange(target_year, target_month)[1])
+    max_final_date = initial_date.replace(year=target_year, month=target_month, day=max_day)
+    if final_date > max_final_date:
+        return jsonify({'message': 'Não pode pesquisar mais de 2 meses.'}), 400
+
+    initial_date_str = initial_date.strftime('%Y-%m-%d')
+    final_date_str = final_date.strftime('%Y-%m-%d')
+
+    conn_oracle = None
+    cur_oracle = None
+    try:
+        conn_oracle, cur_oracle = oracle()
+        query = """
+            SELECT v.COD_EMPRESA AS cod_empresa,
+                   o.operacao,
+                   v.CONTROLE AS controle,
+                   v.SERIE AS serie,
+                   v.STATUS AS status,
+                   c.nome,
+                   v.EMISSAO AS data_emissao,
+                   vi.COD_ITEM AS cod_item,
+                   i.DESCRICAO AS nome_item,
+                   vi.QTDE AS qtd,
+                   vi.PRECO_UNITARIO AS valor_unitario,
+                   NVL(vi.TOTAL_DESCONTOS, 0) AS valor_desconto,
+                   ROUND(NVL(vi.BASE_PIS, 0) * NVL(vi.ALIQ_PIS, 0) / 100 - 0.00000001, 2) AS valor_pis,
+                   ROUND(NVL(vi.BASE_COFINS, 0) * NVL(vi.ALIQ_COFINS, 0) / 100 - 0.00000001, 2) AS valor_cofins,
+                   NVL(vi.VALOR_ICMS, 0) AS valor_icms,
+                   ROUND(vi.QTDE * NVL(vi.PRECO_CONTABIL, 0), 4) AS custo_contabil,
+                   ROUND(vi.QTDE * vi.PRECO_UNITARIO - NVL(vi.TOTAL_DESCONTOS, 0)
+                         - NVL(vi.VALOR_ICMS, 0)
+                         - ROUND(NVL(vi.BASE_PIS, 0) * NVL(vi.ALIQ_PIS, 0) / 100 - 0.00000001, 2)
+                         - ROUND(NVL(vi.BASE_COFINS, 0) * NVL(vi.ALIQ_COFINS, 0) / 100 - 0.00000001, 2)
+                         - ROUND(vi.QTDE * NVL(vi.PRECO_CONTABIL, 0), 2), 2) AS margem_liq,
+                   CASE WHEN vi.QTDE * vi.PRECO_UNITARIO - NVL(vi.TOTAL_DESCONTOS, 0) <> 0 THEN
+                       ROUND((vi.QTDE * vi.PRECO_UNITARIO - NVL(vi.TOTAL_DESCONTOS, 0)
+                              - NVL(vi.VALOR_ICMS, 0)
+                              - ROUND(NVL(vi.BASE_PIS, 0) * NVL(vi.ALIQ_PIS, 0) / 100 - 0.00000001, 2)
+                              - ROUND(NVL(vi.BASE_COFINS, 0) * NVL(vi.ALIQ_COFINS, 0) / 100 - 0.00000001, 2)
+                              - ROUND(vi.QTDE * NVL(vi.PRECO_CONTABIL, 0), 2))
+                             / (vi.QTDE * vi.PRECO_UNITARIO - NVL(vi.TOTAL_DESCONTOS, 0)) * 100, 2)
+                   END AS pct
+            FROM venda_itens vi
+            JOIN vendas v
+              ON v.CONTROLE    = vi.CONTROLE
+             AND v.COD_EMPRESA = vi.COD_EMPRESA
+             AND v.SERIE       = vi.SERIE
+            LEFT JOIN itens i
+              ON i.COD_ITEM = vi.COD_ITEM
+            LEFT JOIN operacoes o
+              ON o.cod_operacao = v.cod_operacao
+             AND o.cod_empresa  = v.cod_empresa
+            LEFT JOIN clientes c
+              ON c.cod_cliente = v.cod_cliente
+            WHERE 1=1
+              AND TRUNC(v.EMISSAO) >= TO_DATE(?, 'YYYY-MM-DD')
+              AND TRUNC(v.EMISSAO) <= TO_DATE(?, 'YYYY-MM-DD')
+            ORDER BY c.nome, v.CONTROLE, vi.SEQUENCIA
+        """
+        cur_oracle.execute(query, (initial_date_str, final_date_str))
+        result = cur_oracle.fetchall()
+        columns = [desc[0].lower() for desc in cur_oracle.description]
+    except Exception as e:
+        return jsonify({'message': str(e)}), 400
+    finally:
+        if cur_oracle is not None:
+            try:
+                cur_oracle.close()
+            except Exception:
+                pass
+        if conn_oracle is not None:
+            try:
+                conn_oracle.close()
+            except Exception:
+                pass
+
+    df_export = pd.DataFrame(result, columns=columns)
+    if not df_export.empty and 'data_emissao' in df_export.columns:
+        df_export['data_emissao'] = pd.to_datetime(df_export['data_emissao'], errors='coerce').dt.tz_localize(None)
+
+    excel_buffer = io.BytesIO()
+    logo_candidates = (
+        'static/images/logo.png',
+        'static/images/logo_honda.png',
+        '/app/static/images/logo.png',
+    )
+
+    with pd.ExcelWriter(excel_buffer, engine='xlsxwriter') as writer:
+        workbook = writer.book
+        if df_export.empty:
+            worksheet = workbook.add_worksheet('Fechamento Itens')
+            worksheet.write('A1', 'Sem registros no periodo')
+        else:
+            df_export.to_excel(writer, index=False, sheet_name='Fechamento Itens', startrow=1)
+            worksheet = writer.sheets['Fechamento Itens']
+
+            worksheet.set_row(0, 50)
+            for logo_path in logo_candidates:
+                if os.path.exists(logo_path):
+                    try:
+                        worksheet.insert_image(
+                            'A1',
+                            logo_path,
+                            {'x_scale': 0.6, 'y_scale': 0.6, 'x_offset': 5, 'y_offset': 5},
+                        )
+                        break
+                    except Exception:
+                        pass
+
+            title_format = workbook.add_format(
+                {
+                    'bold': True,
+                    'font_size': 32,
+                    'align': 'center',
+                    'valign': 'vcenter',
+                    'font_name': 'Calibri',
+                }
+            )
+
+            max_col_index = len(df_export.columns) - 1
+            if max_col_index >= 1:
+                worksheet.merge_range(0, 1, 0, max_col_index, 'Fechamento de Itens', title_format)
+            else:
+                worksheet.write(0, 1, 'Fechamento de Itens', title_format)
+
+            datetime_format = workbook.add_format({'num_format': 'dd/mm/yyyy hh:mm'})
+
+            for i, col in enumerate(df_export.columns):
+                series_len = df_export[col].fillna('').astype(str).map(len)
+                max_len = int(max(series_len.max() if not series_len.empty else 0, len(str(col))) + 2)
+                if col == 'data_emissao':
+                    worksheet.set_column(i, i, max(max_len, 18), datetime_format)
+                else:
+                    worksheet.set_column(i, i, max_len)
+
+            max_row, max_col = df_export.shape
+            column_settings = [{'header': str(col)} for col in df_export.columns]
+            worksheet.add_table(
+                1,
+                0,
+                max_row + 1,
+                max_col - 1,
+                {
+                    'columns': column_settings,
+                    'name': 'FechamentoItens',
+                    'style': 'Table Style Light 1',
+                },
+            )
+
+    excel_buffer.seek(0)
+    filename = f"fechamento_itens_{initial_date.strftime('%Y%m%d')}_{final_date.strftime('%Y%m%d')}.xlsx"
+    return send_file(
+        excel_buffer,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=filename,
+    )
+
