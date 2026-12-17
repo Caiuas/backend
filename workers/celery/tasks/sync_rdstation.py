@@ -84,6 +84,7 @@ def _fetch_proposta(cursor):
                 CASE
                     WHEN vp.internet = 'F' THEN 'VENDA DIRETA'
                     WHEN v.novo_usado = 'U' THEN 'Usado'
+                    WHEN vp.COD_FICTICIO IS NOT NULL THEN 'MONTADA'
                     ELSE 'Novo'
                 END NOVO_USADO,
                 CASE
