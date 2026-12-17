@@ -13,3 +13,4 @@ extra-streamlit-components
 pytz
 PyJWT
 numpy<2.4.0
+pymysql

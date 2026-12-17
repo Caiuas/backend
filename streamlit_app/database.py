@@ -27,3 +27,16 @@ def chatwoot():
     conn.jconn.setAutoCommit(False)
     cur = conn.cursor()
     return conn, cur
+
+def site_caiuas():
+    import pymysql
+    conn = pymysql.connect(
+        host=os.getenv('DB_SITE_CAIUAS_HOST'),
+        port=int(os.getenv('DB_SITE_CAIUAS_PORT', 3306)),
+        database=os.getenv('DB_SITE_CAIUAS_DATABASE'),
+        user=os.getenv('DB_SITE_CAIUAS_USERNAME'),
+        password=os.getenv('DB_SITE_CAIUAS_PASSWORD'),
+        charset='utf8mb4',
+    )
+    cur = conn.cursor()
+    return conn, cur
